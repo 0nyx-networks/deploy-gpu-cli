@@ -4,7 +4,7 @@ import json
 import logging
 import sys
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, NoReturn, Optional
 
 import typer
 from rich.console import Console
@@ -37,7 +37,7 @@ def _global_options(
     _output_format = fmt
 
 
-def _die(msg: str) -> None:
+def _die(msg: str) -> NoReturn:
     console.print(f"[red]error:[/red] {msg}")
     raise typer.Exit(code=1)
 
