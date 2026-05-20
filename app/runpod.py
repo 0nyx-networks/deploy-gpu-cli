@@ -237,7 +237,7 @@ class RunPodClient:
         }
         if docker_start_cmd:
             body["dockerStartCmd"] = list(docker_start_cmd)
-        if ports:
+        if ports is not None:
             body["ports"] = list(ports)
         if country_codes:
             body["countryCodes"] = list(country_codes)
