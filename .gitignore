@@ -34,3 +34,4 @@ templates/*
 !templates/_shared/
 !templates/comfyui/
 !templates/ollama/
+!templates/studio/

@@ -1,0 +1,34 @@
+{
+    "name": "studio",
+    "image": "m10i1986/comfyui-running-on-gpupods:latest",
+    "onstart_script": "studio/onstart.sh",
+    "runtype": "ssh",
+    "num_gpus": 1,
+    "container_disk_gb": 30,
+    "volume_gb": 0,
+    "volume_mount_path": "/workspace",
+    "env": {
+        "NUMBER_OF_GPUS": 1,
+        "TAILSCALE_HOSTNAME": "studio",
+        "TAILSCALE_TAG": "cloud-gpu-pods",
+        "TORCH_PLATFORM": "CUDA12.8"
+    },
+    "exposed_ports": [],
+    "search": {
+        "gpu_name": [
+            "RTX 5090"
+        ],
+        "gpu_ram_gb_min": 32,
+        "max_dph": 1.0,
+        "region": [],
+        "cloud_type": "SECURE",
+        "min_vcpu_per_gpu": 1,
+        "min_ram_per_gpu_gb": 32,
+        "min_download_mbps": null,
+        "support_public_ip": false,
+        "cuda_versions": [
+            "12.8",
+            "13.0"
+        ]
+    }
+}
