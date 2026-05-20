@@ -46,7 +46,6 @@ class SearchFilter(BaseModel):
 
     # ---- GPU selection (Filter GPUs > GPU picker) ----
     gpu_name: list[str] = Field(default_factory=list)
-    num_gpus: int = 1
     # Client-side filter on catalog `memoryInGb` (vRAM per GPU).
     gpu_ram_gb_min: int | None = None
     max_dph: float | None = None
@@ -73,10 +72,7 @@ class SearchFilter(BaseModel):
     cuda_versions: list[str] = Field(default_factory=list)
 
     # ---- Pod-creation parameters (not exposed in the Filter dialog) ----
-    volume_gb: int = 0
-    volume_mount_path: str = "/workspace"
     network_volume_id: str | None = None
-    container_disk_gb: int | None = None
 
     @model_validator(mode="after")
     def _warn_unlikely_combinations(self) -> "SearchFilter":
@@ -91,20 +87,6 @@ class SearchFilter(BaseModel):
                 "most community hosts advertise <300 Mbps. Consider lowering or using SECURE.",
                 self.min_download_mbps,
             )
-        total_vcpu = self.min_vcpu_per_gpu * max(1, self.num_gpus)
-        if total_vcpu > 32:
-            _log.warning(
-                "search.min_vcpu_per_gpu(%s) * num_gpus(%s) = %s vCPU is very high; "
-                "few machines satisfy this.",
-                self.min_vcpu_per_gpu, self.num_gpus, total_vcpu,
-            )
-        total_ram = self.min_ram_per_gpu_gb * max(1, self.num_gpus)
-        if total_ram > 256:
-            _log.warning(
-                "search.min_ram_per_gpu_gb(%s) * num_gpus(%s) = %s GB RAM is very high; "
-                "few machines satisfy this.",
-                self.min_ram_per_gpu_gb, self.num_gpus, total_ram,
-            )
         if self.cloud_type == "COMMUNITY" and self.support_public_ip:
             _log.warning(
                 "search.support_public_ip=true on COMMUNITY pool is rarely satisfied; "
@@ -116,12 +98,34 @@ class SearchFilter(BaseModel):
 class TargetProfile(BaseModel):
     name: str
     image: str
-    disk_gb: int = 32
     onstart_script: str  # path relative to template dir
     env: dict[str, Annotated[str, BeforeValidator(str)]] = Field(default_factory=dict)
     runtype: Literal["ssh", "ssh_proxy", "args", "jupyter"] = "ssh"
+    # ---- Pod-creation settings (NOT search filters) ----
+    num_gpus: int = 1
+    container_disk_gb: int = 32
+    volume_gb: int = 0
+    volume_mount_path: str = "/workspace"
     search: SearchFilter = Field(default_factory=SearchFilter)
     exposed_ports: list[int] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _warn_resource_combinations(self) -> "TargetProfile":
+        total_vcpu = self.search.min_vcpu_per_gpu * max(1, self.num_gpus)
+        if total_vcpu > 32:
+            _log.warning(
+                "search.min_vcpu_per_gpu(%s) * num_gpus(%s) = %s vCPU is very high; "
+                "few machines satisfy this.",
+                self.search.min_vcpu_per_gpu, self.num_gpus, total_vcpu,
+            )
+        total_ram = self.search.min_ram_per_gpu_gb * max(1, self.num_gpus)
+        if total_ram > 256:
+            _log.warning(
+                "search.min_ram_per_gpu_gb(%s) * num_gpus(%s) = %s GB RAM is very high; "
+                "few machines satisfy this.",
+                self.search.min_ram_per_gpu_gb, self.num_gpus, total_ram,
+            )
+        return self
 
     @classmethod
     def load(cls, target: str) -> "TargetProfile":

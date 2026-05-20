@@ -3,6 +3,10 @@
     "image": "m10i1986/comfyui-running-on-gpupods:latest",
     "onstart_script": "_shared/onstart.sh",
     "runtype": "ssh",
+    "num_gpus": 1,
+    "container_disk_gb": 30,
+    "volume_gb": 0,
+    "volume_mount_path": "/workspace",
     "env": {
         "NUMBER_OF_GPUS": 1,
         "TAILSCALE_HOSTNAME": "comfyui",
@@ -15,16 +19,12 @@
             "RTX 5090"
         ],
         "gpu_ram_gb_min": 32,
-        "num_gpus": 1,
         "max_dph": 1.0,
         "region": [
             "AP-JP-1",
             "AP-TW-1"
         ],
         "cloud_type": "SECURE",
-        "volume_gb": 0,
-        "volume_mount_path": "/workspace",
-        "container_disk_gb": 30,
         "min_vcpu_per_gpu": 2,
         "min_ram_per_gpu_gb": 16,
         "min_download_mbps": null,

@@ -167,9 +167,9 @@ def deploy(req: DeployRequest, settings: Settings | None = None) -> DeployResult
         gpu_type_ids, country_codes, data_center_ids,
     )
 
-    container_disk = search.container_disk_gb or profile.disk_gb
+    container_disk = profile.container_disk_gb
     allowed_cuda = list(search.cuda_versions) if search.cuda_versions else None
-    gpu_count = max(1, int(search.num_gpus))
+    gpu_count = max(1, int(profile.num_gpus))
     ports_list = [f"{p}/tcp" for p in profile.exposed_ports]
     # dockerStartCmd is a JSON array, so the script content is passed as-is
     # with no shell or GraphQL escaping required.
@@ -197,7 +197,7 @@ def deploy(req: DeployRequest, settings: Settings | None = None) -> DeployResult
                     "min_download_mbps": search.min_download_mbps,
                     "allowed_cuda_versions": allowed_cuda,
                     "container_disk_gb": int(container_disk),
-                    "volume_gb": int(search.volume_gb),
+                    "volume_gb": int(profile.volume_gb),
                     "support_public_ip": search.support_public_ip,
                     "env_keys": sorted({
                         **profile.env,
@@ -214,8 +214,8 @@ def deploy(req: DeployRequest, settings: Settings | None = None) -> DeployResult
                 gpu_type_ids=gpu_type_ids,
                 gpu_count=gpu_count,
                 container_disk_gb=int(container_disk),
-                volume_gb=int(search.volume_gb),
-                volume_mount_path=search.volume_mount_path,
+                volume_gb=int(profile.volume_gb),
+                volume_mount_path=profile.volume_mount_path,
                 ports=ports_list,
                 env=env,
                 docker_start_cmd=docker_start_cmd,
@@ -258,7 +258,7 @@ def deploy(req: DeployRequest, settings: Settings | None = None) -> DeployResult
                     "cloud_type=%s cuda=%s | error: %s",
                     category, gpu_type_ids, country_codes, data_center_ids,
                     gpu_count, search.min_vcpu_per_gpu, search.min_ram_per_gpu_gb,
-                    int(container_disk), int(search.volume_gb),
+                    int(container_disk), int(profile.volume_gb),
                     search.min_download_mbps, search.min_upload_mbps,
                     search.support_public_ip, search.cloud_type, allowed_cuda, msg,
                 )
@@ -327,8 +327,8 @@ def deploy(req: DeployRequest, settings: Settings | None = None) -> DeployResult
                 gpu_type_ids=real_gpu_ids,
                 gpu_count=gpu_count,
                 container_disk_gb=int(container_disk),
-                volume_gb=int(search.volume_gb),
-                volume_mount_path=search.volume_mount_path,
+                volume_gb=int(profile.volume_gb),
+                volume_mount_path=profile.volume_mount_path,
                 ports=ports_list,
                 env=env,
                 docker_start_cmd=docker_start_cmd,
