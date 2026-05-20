@@ -9,15 +9,15 @@ import httpx
 
 log = logging.getLogger("runpod")
 
-# RunPod REST API base. See https://docs.runpod.io/api-reference/overview .
+# Runpod REST API base. See https://docs.runpod.io/api-reference/overview .
 API_BASE = "https://rest.runpod.io/v1"
 
 
-class RunPodError(RuntimeError):
+class RunpodError(RuntimeError):
     pass
 
 
-# Short-name -> full RunPod GPU type id mapping. The full IDs match the
+# Short-name -> full Runpod GPU type id mapping. The full IDs match the
 # `gpuTypeIds` enum in the REST API OpenAPI schema. The REST API has no
 # `/gpuTypes` endpoint, so we resolve names locally to avoid an extra
 # dependency on the legacy GraphQL catalog.
@@ -53,7 +53,7 @@ def _norm(s: str) -> str:
 
 
 def resolve_gpu_type_ids(names: list[str]) -> list[str]:
-    """Map user-facing GPU names (short aliases or exact IDs) to RunPod IDs.
+    """Map user-facing GPU names (short aliases or exact IDs) to Runpod IDs.
 
     The order of the input list is preserved; aliases expand to all their
     candidate full IDs. Unknown entries are passed through verbatim so the
@@ -73,7 +73,7 @@ def resolve_gpu_type_ids(names: list[str]) -> list[str]:
         s = raw.strip()
         if not s:
             continue
-        # Exact full ID (already a RunPod gpuTypeIds value).
+        # Exact full ID (already a Runpod gpuTypeIds value).
         if s.upper().startswith(("NVIDIA ", "AMD ", "INTEL ")):
             _add(s)
             continue
@@ -88,15 +88,15 @@ def resolve_gpu_type_ids(names: list[str]) -> list[str]:
     return resolved
 
 
-class RunPodClient:
-    """Thin REST API client for RunPod (https://rest.runpod.io/v1).
+class RunpodClient:
+    """Thin REST API client for Runpod (https://rest.runpod.io/v1).
 
-    Uses HTTP Bearer auth with the user's RunPod API key. No GraphQL.
+    Uses HTTP Bearer auth with the user's Runpod API key. No GraphQL.
     """
 
     def __init__(self, api_key: str, *, timeout: float = 60.0):
         if not api_key:
-            raise RunPodError("RUNPOD_API_KEY is empty")
+            raise RunpodError("RUNPOD_API_KEY is empty")
         self._http = httpx.Client(
             base_url=API_BASE,
             headers={
@@ -109,7 +109,7 @@ class RunPodClient:
     def close(self) -> None:
         self._http.close()
 
-    def __enter__(self) -> "RunPodClient":
+    def __enter__(self) -> "RunpodClient":
         return self
 
     def __exit__(self, *exc: object) -> None:
@@ -123,12 +123,13 @@ class RunPodClient:
         path: str,
         *,
         json_body: Any = None,
+        params: dict[str, Any] | None = None,
         allow_404: bool = False,
     ) -> Any:
         try:
-            r = self._http.request(method, path, json=json_body)
+            r = self._http.request(method, path, json=json_body, params=params)
         except httpx.HTTPError as e:
-            raise RunPodError(f"{method} {path} network error: {e}") from None
+            raise RunpodError(f"{method} {path} network error: {e}") from None
 
         if r.status_code == 404 and allow_404:
             return None
@@ -149,7 +150,7 @@ class RunPodClient:
                 msg = r.text or f"HTTP {r.status_code}"
             if r.status_code == 401:
                 msg = (
-                    f"{msg or 'Unauthorized'} | RunPod REST API rejected the API key. "
+                    f"{msg or 'Unauthorized'} | Runpod REST API rejected the API key. "
                     "Legacy keys created before 2024-11-11 are GraphQL-only and do NOT "
                     "work with the v1 REST API. Generate a new key at "
                     "https://www.console.runpod.io/user/settings (Permission: All, or "
@@ -162,18 +163,18 @@ class RunPodClient:
                     "Pod read/write under Restricted at "
                     "https://www.console.runpod.io/user/settings."
                 )
-            raise RunPodError(f"{method} {path} -> {r.status_code}: {msg}")
+            raise RunpodError(f"{method} {path} -> {r.status_code}: {msg}")
         if r.status_code == 204 or not r.content:
             return {}
         try:
             return r.json()
         except Exception as e:
-            raise RunPodError(f"{method} {path} returned non-JSON body: {e}") from None
+            raise RunpodError(f"{method} {path} returned non-JSON body: {e}") from None
 
     # ---- pod CRUD --------------------------------------------------------
 
     def list_pods(self) -> list[dict[str, Any]]:
-        resp = self._request("GET", "/pods")
+        resp = self._request("GET", "/pods", params={"includeMachine": "true"})
         if isinstance(resp, list):
             return resp
         if isinstance(resp, dict):
@@ -184,7 +185,7 @@ class RunPodClient:
         return []
 
     def get_pod(self, pod_id: str) -> dict[str, Any]:
-        resp = self._request("GET", f"/pods/{pod_id}", allow_404=True)
+        resp = self._request("GET", f"/pods/{pod_id}", params={"includeMachine": "true"}, allow_404=True)
         return resp or {}
 
     def find_by_name(self, name: str) -> list[dict[str, Any]]:
@@ -218,7 +219,7 @@ class RunPodClient:
     ) -> dict[str, Any]:
         """POST /v1/pods. Field names mirror the REST API JSON body."""
         if not gpu_type_ids:
-            raise RunPodError("create_pod requires at least one gpu_type_ids entry")
+            raise RunpodError("create_pod requires at least one gpu_type_ids entry")
         body: dict[str, Any] = {
             "name": name,
             "imageName": image,
@@ -281,9 +282,9 @@ class RunPodClient:
                 log.info("waiting for pod %s to disappear", pod_id)
                 last_log = now
             time.sleep(poll_interval)
-        raise RunPodError(f"timed out after {timeout:.0f}s waiting for pod {pod_id} to disappear")
+        raise RunpodError(f"timed out after {timeout:.0f}s waiting for pod {pod_id} to disappear")
 
-    # ---- logs (RunPod REST API does not expose container stdout/stderr) --
+    # ---- logs (Runpod REST API does not expose container stdout/stderr) --
 
     def get_logs(self, pod_id: str, *, tail: int | None = None, daemon: bool = False) -> str:
         """Return best-effort status info; the REST API does not expose container logs."""
@@ -310,5 +311,5 @@ class RunPodClient:
         if tail:
             text = "\n".join(text.splitlines()[-tail:]) + "\n"
         if daemon:
-            text = "[runpod] --daemon flag is not supported on RunPod (no-op)\n" + text
+            text = "[runpod] --daemon flag is not supported on Runpod (no-op)\n" + text
         return text

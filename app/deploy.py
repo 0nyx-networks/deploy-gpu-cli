@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .config import SearchFilter, Settings, TargetProfile
-from .runpod import RunPodClient, RunPodError, resolve_gpu_type_ids
+from .runpod import RunpodClient, RunpodError, resolve_gpu_type_ids
 from .tailscale import TailscaleClient
 
 log = logging.getLogger("deploy")
@@ -17,7 +17,7 @@ log = logging.getLogger("deploy")
 class DeployRequest:
     target: str
     name: str | None = None
-    # Optional RunPod GPU type id override (e.g. "NVIDIA GeForce RTX 5090").
+    # Optional Runpod GPU type id override (e.g. "NVIDIA GeForce RTX 5090").
     gpu_type_id: str | None = None
     dry_run: bool = False
     wait_for_tailscale: bool = True
@@ -56,7 +56,7 @@ def _with_tag_prefix(tags: list[str]) -> list[str]:
 
 
 def _build_env(profile: TargetProfile, hostname: str, auth_key: str, settings: Settings) -> dict[str, str]:
-    """Container env passed to the RunPod pod."""
+    """Container env passed to the Runpod pod."""
     env = {
         **profile.env,
         "TAILSCALE_HOSTNAME": hostname,
@@ -83,14 +83,14 @@ def select_gpu_type_ids(
         raise RuntimeError("search.gpu_name is empty; specify at least one GPU type")
     ids = resolve_gpu_type_ids(search.gpu_name)
     if not ids:
-        raise RuntimeError(f"could not resolve any RunPod GPU type id from {search.gpu_name!r}")
+        raise RuntimeError(f"could not resolve any Runpod GPU type id from {search.gpu_name!r}")
     return ids
 
 
 def _split_region(region: list[str]) -> tuple[list[str], list[str]]:
     """Split a mixed list into (country_codes, data_center_ids).
 
-    Entries containing "-" are treated as RunPod data-center IDs
+    Entries containing "-" are treated as Runpod data-center IDs
     (e.g. "AP-JP-1"), otherwise as ISO-3166 country codes (e.g. "JP").
     Both lists preserve the user's preferred order.
     """
@@ -141,12 +141,12 @@ def deploy(req: DeployRequest, settings: Settings | None = None) -> DeployResult
 
     # Pre-flight: refuse if a pod with this name already exists.
     if not req.dry_run:
-        with RunPodClient(settings.runpod_api_key) as _rp:
+        with RunpodClient(settings.runpod_api_key) as _rp:
             existing = _rp.find_by_name(hostname)
         if existing:
             ids = [str(p.get("id")) for p in existing]
             raise RuntimeError(
-                f"RunPod pod(s) with name={hostname!r} already exist: {ids}. "
+                f"Runpod pod(s) with name={hostname!r} already exist: {ids}. "
                 f"Destroy first: deploy-gpu-cli destroy {ids[0]}"
             )
 
@@ -175,7 +175,7 @@ def deploy(req: DeployRequest, settings: Settings | None = None) -> DeployResult
     # with no shell or GraphQL escaping required.
     docker_start_cmd = ["bash", "-c", profile.onstart_text()]
 
-    with RunPodClient(settings.runpod_api_key) as rp:
+    with RunpodClient(settings.runpod_api_key) as rp:
         if req.dry_run:
             return DeployResult(
                 target=req.target,
@@ -245,11 +245,11 @@ def deploy(req: DeployRequest, settings: Settings | None = None) -> DeployResult
         try:
             try:
                 resp_probe = _do_create(probe_env)
-            except RunPodError as e:
+            except RunpodError as e:
                 msg = str(e)
                 category = _classify_create_error(msg)
                 if category == _CATEGORY_AUTH:
-                    log.error("authentication error from RunPod; aborting: %s", e)
+                    log.error("authentication error from Runpod; aborting: %s", e)
                     raise
                 log.error(
                     "probe create_pod failed [%s] | request: gpu_type_ids=%s country=%s dc=%s "
@@ -263,7 +263,7 @@ def deploy(req: DeployRequest, settings: Settings | None = None) -> DeployResult
                     search.support_public_ip, search.cloud_type, allowed_cuda, msg,
                 )
                 raise RuntimeError(
-                    f"no RunPod machine available for the requested constraints "
+                    f"no Runpod machine available for the requested constraints "
                     f"({category}); error: {e}"
                 ) from e
 
@@ -348,7 +348,7 @@ def deploy(req: DeployRequest, settings: Settings | None = None) -> DeployResult
             if pod_id:
                 gpu_info = resp.get("gpu") or {}
                 gpu_used = str(gpu_info.get("id") or picked_gpu_id or real_gpu_ids[0])
-        except RunPodError as e:
+        except RunpodError as e:
             # The machine might have been claimed between probe termination
             # and the real create. Revoke the Tailscale key to avoid leaks.
             with TailscaleClient(settings.tailscale_api_key, settings.tailscale_tailnet) as ts:

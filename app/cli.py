@@ -12,12 +12,12 @@ from rich.table import Table
 
 from .config import Settings, TEMPLATE_DIR, TargetProfile
 from .deploy import DeployRequest, deploy, select_gpu_type_ids
-from .runpod import RunPodClient, RunPodError
+from .runpod import RunpodClient, RunpodError
 from .tailscale import TailscaleClient, TailscaleError
 
 app = typer.Typer(
     add_completion=True,
-    help="Deploy GPU pods to RunPod with Tailscale auth-key provisioning. "
+    help="Deploy GPU pods to Runpod with Tailscale auth-key provisioning. "
     "Run `--install-completion bash` to enable shell tab-completion.",
 )
 console = Console()
@@ -98,37 +98,48 @@ class PodSummary:
 
 def _normalize_pod(p: dict[str, Any]) -> PodSummary:
     machine = p.get("machine") or {}
-    gpu_name = machine.get("gpuDisplayName") or ""
+    gpu = p.get("gpu") or {}
+    # REST API: machine.gpuDisplayName / gpuTypeId (with includeMachine=true)
+    # plus top-level gpu.displayName / gpu.id.
+    gpu_name = (
+        machine.get("gpuDisplayName")
+        or machine.get("gpuTypeId")
+        or gpu.get("displayName")
+        or gpu.get("id")
+        or ""
+    )
     if not gpu_name and isinstance(p.get("gpus"), list) and p["gpus"]:
         gpu_name = p["gpus"][0].get("id") or ""
     runtime = p.get("runtime") or {}
     if not gpu_name and isinstance(runtime.get("gpus"), list) and runtime["gpus"]:
         gpu_name = runtime["gpus"][0].get("id") or ""
-    dph = p.get("costPerHr") or p.get("price") or 0.0
+    dph = p.get("costPerHr") or p.get("adjustedCostPerHr") or p.get("price") or 0.0
     try:
         cost = float(dph)
     except (TypeError, ValueError):
         cost = 0.0
-    geo = ""
-    if machine.get("location"):
-        geo = str(machine.get("location"))
-    elif machine.get("dataCenterId"):
-        geo = str(machine.get("dataCenterId"))
+    # REST API: machine.dataCenterId is the canonical region; location is a
+    # human-friendly string when available.
+    geo = (
+        str(machine.get("dataCenterId") or "")
+        or str(machine.get("location") or "")
+    )
     return PodSummary(
         id=str(p.get("id") or ""),
         label=str(p.get("name") or ""),
         status=str(p.get("desiredStatus") or p.get("lastStatusChange") or ""),
         gpu_name=str(gpu_name),
-        image=str(p.get("imageName") or ""),
+        # REST response uses "image"; legacy/GraphQL used "imageName".
+        image=str(p.get("image") or p.get("imageName") or ""),
         cost_per_hr=cost,
         geolocation=geo,
-        machine_id=str(p.get("machineId") or ""),
+        machine_id=str(p.get("machineId") or machine.get("machineId") or ""),
         raw=p,
     )
 
 
 def _list_pods(settings: Settings) -> list[PodSummary]:
-    with RunPodClient(settings.runpod_api_key) as rp:
+    with RunpodClient(settings.runpod_api_key) as rp:
         return [_normalize_pod(p) for p in rp.list_pods()]
 
 
@@ -137,7 +148,7 @@ def _resolve_pod(settings: Settings, ref: str) -> PodSummary:
     pods = _list_pods(settings)
     matches = [p for p in pods if p.id == ref or p.label == ref]
     if not matches:
-        raise RuntimeError(f"no RunPod pod matches {ref!r}")
+        raise RuntimeError(f"no Runpod pod matches {ref!r}")
     if len(matches) > 1:
         ids = [f"{m.id}({m.label})" for m in matches]
         raise RuntimeError(f"{ref!r} matches multiple pods: {ids}; pass an exact id")
@@ -160,7 +171,7 @@ def _render_pods(rows: list[PodSummary]) -> None:
     if _output_format in ("json", "yaml"):
         _emit(payload)
         return
-    t = Table(title="RunPod pods")
+    t = Table(title="Runpod pods")
     for col in ("id", "label", "status", "gpu_name", "image", "geo", "cost_per_hr"):
         t.add_column(col)
     for r in rows:
@@ -179,7 +190,7 @@ def _render_pods(rows: list[PodSummary]) -> None:
 @app.command("deploy")
 def cmd_deploy(
     target: Optional[str] = typer.Argument(None, help="Target template name under templates/ (e.g. ollama, comfyui)."),
-    name: Optional[str] = typer.Option(None, "--name", "-n", help="RunPod pod name / Tailscale hostname."),
+    name: Optional[str] = typer.Option(None, "--name", "-n", help="Runpod pod name / Tailscale hostname."),
     gpu_type_id: Optional[str] = typer.Option(None, "--gpu-type-id", help="Override the GPU type id (e.g. 'NVIDIA GeForce RTX 5090')."),
     dry_run: bool = typer.Option(False, "--dry-run/--execute", help="Default is execute. Pass --dry-run to plan only."),
     wait: bool = typer.Option(False, "--wait/--no-wait", help="Wait for the new pod to register with Tailscale before returning."),
@@ -195,7 +206,7 @@ def cmd_deploy(
     )
     try:
         result = deploy(req)
-    except (RunPodError, TailscaleError, FileNotFoundError, RuntimeError) as e:
+    except (RunpodError, TailscaleError, FileNotFoundError, RuntimeError) as e:
         _die(str(e))
     _emit({
         "target": result.target,
@@ -215,11 +226,11 @@ def cmd_offers(
     limit: int = typer.Option(10, "--limit"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
-    """Preview the resolved RunPod GPU type IDs for the profile.
+    """Preview the resolved Runpod GPU type IDs for the profile.
 
     The REST API has no public GPU-types catalog endpoint, so pricing /
     VRAM details are not available here. The output is the priority-ordered
-    list of `gpuTypeIds` that `deploy` will send to RunPod.
+    list of `gpuTypeIds` that `deploy` will send to Runpod.
     """
     _setup_logging(verbose)
     target = _pick_target_or_die(target)
@@ -232,7 +243,7 @@ def cmd_offers(
     if _output_format in ("json", "yaml"):
         _emit(rows)
         return
-    t = Table(title=f"RunPod GPU type IDs for {target}")
+    t = Table(title=f"Runpod GPU type IDs for {target}")
     for col in ("priority", "gpu_type_id"):
         t.add_column(col)
     for r in rows:
@@ -247,14 +258,14 @@ def cmd_offers(
 
 @app.command("pods")
 def cmd_pods(verbose: bool = typer.Option(False, "--verbose", "-v")) -> None:
-    """List RunPod pods."""
+    """List Runpod pods."""
     _setup_logging(verbose)
     settings = Settings()
     if not settings.runpod_api_key:
         _die("RUNPOD_API_KEY is not set")
     try:
         rows = _list_pods(settings)
-    except RunPodError as e:
+    except RunpodError as e:
         _die(str(e))
     _render_pods(rows)
 
@@ -270,13 +281,13 @@ def cmd_status(
     if target is None:
         try:
             rows = _list_pods(settings)
-        except RunPodError as e:
+        except RunpodError as e:
             _die(str(e))
         _render_pods(rows)
         return
     try:
         pod = _resolve_pod(settings, target)
-    except (RunPodError, RuntimeError) as e:
+    except (RunpodError, RuntimeError) as e:
         _die(str(e))
     _emit({
         "id": pod.id,
@@ -299,26 +310,26 @@ def cmd_status(
 @app.command("logs")
 def cmd_logs(
     target: str = typer.Argument(..., help="Pod id or label"),
-    tail: int = typer.Option(100, "--tail", "-n", help="(unused on RunPod, kept for parity)"),
-    daemon: bool = typer.Option(False, "--daemon", help="(unused on RunPod)"),
+    tail: int = typer.Option(100, "--tail", "-n", help="(unused on Runpod, kept for parity)"),
+    daemon: bool = typer.Option(False, "--daemon", help="(unused on Runpod)"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Print runtime / status info for a pod.
 
-    Note: RunPod's public API does not expose container stdout/stderr.
+    Note: Runpod's public API does not expose container stdout/stderr.
     Use `runpodctl get logs <pod-id>` or the Web Console for full logs.
     """
     _setup_logging(verbose)
     settings = Settings()
     try:
         pod = _resolve_pod(settings, target)
-    except (RunPodError, RuntimeError) as e:
+    except (RunpodError, RuntimeError) as e:
         _die(str(e))
     try:
-        with RunPodClient(settings.runpod_api_key) as rp:
+        with RunpodClient(settings.runpod_api_key) as rp:
             text = rp.get_logs(pod.id, tail=tail, daemon=daemon)
         console.print(text, end="")
-    except RunPodError as e:
+    except RunpodError as e:
         _die(str(e))
 
 
@@ -332,12 +343,12 @@ def cmd_stop(
     settings = Settings()
     try:
         pod = _resolve_pod(settings, target)
-    except (RunPodError, RuntimeError) as e:
+    except (RunpodError, RuntimeError) as e:
         _die(str(e))
     try:
-        with RunPodClient(settings.runpod_api_key) as rp:
+        with RunpodClient(settings.runpod_api_key) as rp:
             resp = rp.stop_pod(pod.id)
-    except RunPodError as e:
+    except RunpodError as e:
         _die(str(e))
     _emit({"stopped": pod.id, "api_response": resp})
 
@@ -352,12 +363,12 @@ def cmd_start(
     settings = Settings()
     try:
         pod = _resolve_pod(settings, target)
-    except (RunPodError, RuntimeError) as e:
+    except (RunpodError, RuntimeError) as e:
         _die(str(e))
     try:
-        with RunPodClient(settings.runpod_api_key) as rp:
+        with RunpodClient(settings.runpod_api_key) as rp:
             rp.resume_pod(pod.id)
-    except RunPodError as e:
+    except RunpodError as e:
         _die(str(e))
     _emit({"started": pod.id})
 
@@ -380,7 +391,7 @@ def cmd_destroy(
     settings = Settings()
     try:
         pod = _resolve_pod(settings, target)
-    except (RunPodError, RuntimeError) as e:
+    except (RunpodError, RuntimeError) as e:
         _die(str(e))
 
     msg: dict[str, Any] = {"destroyed": pod.id, "label": pod.label}
@@ -399,19 +410,19 @@ def cmd_destroy(
             raise typer.Exit(code=1)
 
     try:
-        with RunPodClient(settings.runpod_api_key) as rp:
+        with RunpodClient(settings.runpod_api_key) as rp:
             existed = rp.terminate_pod(pod.id)
             msg["already_gone"] = not existed
             if existed:
                 try:
                     rp.wait_for_destroyed(pod.id, timeout=wait_timeout)
                     msg["confirmed"] = True
-                except RunPodError as e:
+                except RunpodError as e:
                     msg["confirmed"] = False
                     msg["wait_error"] = str(e)
             else:
                 msg["confirmed"] = True
-    except RunPodError as e:
+    except RunpodError as e:
         _die(str(e))
 
     label = pod.label
@@ -494,21 +505,21 @@ def cmd_serve(
 def cmd_ssh(
     target: str = typer.Argument(..., help="Pod id or label"),
     user: str = typer.Option("root", "--user", "-u", help="SSH user name"),
-    port: int = typer.Option(22, "--port", "-p", help="SSH port (RunPod direct connection)"),
+    port: int = typer.Option(22, "--port", "-p", help="SSH port (Runpod direct connection)"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
-    """Show SSH connection info (RunPod direct + Tailscale)."""
+    """Show SSH connection info (Runpod direct + Tailscale)."""
     _setup_logging(verbose)
     settings = Settings()
     try:
         pod = _resolve_pod(settings, target)
-    except (RunPodError, RuntimeError) as e:
+    except (RunpodError, RuntimeError) as e:
         _die(str(e))
     label = pod.label
     if not label:
         _die(f"pod {pod.id} has no label; cannot find Tailscale device")
 
-    # RunPod-direct SSH endpoint (best-effort).
+    # Runpod-direct SSH endpoint (best-effort).
     direct_host = ""
     direct_port = port
     raw = pod.raw
@@ -534,7 +545,7 @@ def cmd_ssh(
     except TailscaleError as e:
         _die(str(e))
 
-    direct_command = f"ssh -p {direct_port} {user}@{direct_host}" if direct_host else "(RunPod direct address unavailable)"
+    direct_command = f"ssh -p {direct_port} {user}@{direct_host}" if direct_host else "(Runpod direct address unavailable)"
     tailscale_command = f"ssh {user}@{ssh_addr}"
 
     if _output_format in ("json", "yaml"):
@@ -548,7 +559,7 @@ def cmd_ssh(
             "tailscale_ssh_command": tailscale_command,
         })
     else:
-        console.print(f"\n[green]RunPod Direct SSH:[/green]\n  [bold]{direct_command}[/bold]")
+        console.print(f"\n[green]Runpod Direct SSH:[/green]\n  [bold]{direct_command}[/bold]")
         console.print(f"\n[green]Tailscale SSH:[/green]\n  [bold]{tailscale_command}[/bold]")
         console.print(f"  Tailscale IP: {ssh_addr}")
         console.print(f"\n[dim]{label} (id={pod.id})[/dim]\n")

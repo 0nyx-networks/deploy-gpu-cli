@@ -1,13 +1,13 @@
 # deploy-gpu-cli
 
-**RunPod** の GPU Pod へコンテナを **1コマンドでデプロイ + 後始末** までやる CLI。
+**Runpod** の GPU Pod へコンテナを **1コマンドでデプロイ + 後始末** までやる CLI。
 
 - **Tailscale auth-key を都度発行** (ephemeral / 1度きり / 10分有効)
 - **同名 Offline デバイスを事前削除** → Tailscale 上の重複名衝突を回避
 - **GPU type / 国 / VRAM / 価格** で自動候補検索
 - **国優先度リスト** (例: JP→US) に従い在庫が見つかるまで順次リトライ
 - **登録待機** (`--wait`) → 成功で auth-key を自動 revoke
-- **destroy 時に RunPod 側消滅確認 + Tailscale デバイス削除**
+- **destroy 時に Runpod 側消滅確認 + Tailscale デバイス削除**
 - **ラベル指名** (`ollama` / `comfyui` 等) でも pod id でも操作可
 
 ## 構成
@@ -15,7 +15,7 @@
 ```
 app/
   config.py     - 設定 / プロファイル読み込み (pydantic Settings)
-  runpod.py     - RunPod SDK ラッパー (runpod-python)
+  runpod.py     - Runpod SDK ラッパー (runpod-python)
   tailscale.py  - Tailscale REST クライアント
   deploy.py     - 一連の処理オーケストレーション
   cli.py        - typer ベースの CLI (deploy-gpu-cli)
@@ -64,7 +64,7 @@ exec bash
    "tagOwners": { "tag:cloud-gpu-pods": ["autogroup:admin"] }
    ```
 
-### RunPod 側の準備
+### Runpod 側の準備
 
 1. <https://www.runpod.io/console/user/settings> で API key を発行 (graphql R/W + api.runpod.ai R/W)
 2. `.env` の `RUNPOD_API_KEY` に設定
@@ -101,13 +101,13 @@ deploy-gpu-cli deploy comfyui --wait --wait-timeout 600
 ### 内部フロー
 
 1. `name` を DNS-safe に正規化
-2. **Pre-flight**: RunPod 上に同名 Pod があれば即エラー (二重課金回避)
+2. **Pre-flight**: Runpod 上に同名 Pod があれば即エラー (二重課金回避)
 3. Tailscale で同名 **Offline** デバイスを削除
 4. ephemeral auth-key を発行 (`expirySeconds=600`)
 5. `runpod.get_gpus()` の GPU カタログを `search.gpu_name` (エイリアス + 部分一致) でフィルタ
    → マッチした各 GPU type を `get_gpu(id)` で詳細取得し `max_dph` で篩い、安い順に並べる
 6. `geolocation` の優先順位 (JP→US→…) × GPU 候補 で **総当たり**。在庫が出るまで `create_pod` を再試行
-7. onstart スクリプトを base64 で `dockerArgs` に埋め込み (RunPod は onstart 専用フィールドが無い)
+7. onstart スクリプトを base64 で `dockerArgs` に埋め込み (Runpod は onstart 専用フィールドが無い)
 8. **Tailscale 登録待機** → 成功で auth-key を即 revoke
 
 ---
@@ -136,7 +136,7 @@ deploy-gpu-cli destroy ollama --skip-tailscale
 `destroy` の処理順:
 
 1. label / id を捕捉
-2. RunPod 側 `terminate_pod`
+2. Runpod 側 `terminate_pod`
 3. **消滅をポーリングして確認**
 4. 同名 Tailscale デバイスを **online/offline 問わず** 全削除
 
@@ -217,21 +217,21 @@ curl localhost:8000/healthz
 | `gpu_ram_gb_min` | catalog `memoryInGb >= X`（GPU VRAM の下限）|
 | `max_dph` | `get_gpu(id)` の最安価格と比較 |
 | `region` | DC ID (`AP-JP-1` 等、`-` を含む) または国コード (`JP`) の優先リスト。順に試行し、最後に「指定なし」も自動で追加 |
-| `cloud_type` | RunPod の `cloud_type` (SECURE 推奨) |
+| `cloud_type` | Runpod の `cloud_type` (SECURE 推奨) |
 | `volume_gb` / `volume_mount_path` | 永続ボリュームの容量とマウント先 |
 | `container_disk_gb` | コンテナの ephemeral disk |
 | `min_vcpu_per_gpu` / `min_ram_per_gpu_gb` | UI 同名項目。SDK には `num_gpus` 倍した pod 全体値で送信 |
-| `min_download_mbps` / `min_upload_mbps` | RunPod の `minDownload` / `minUpload` (Mbps) |
-| `support_public_ip` | RunPod に Public IP を要求するか (Tailscale 利用なら通常 false) |
+| `min_download_mbps` / `min_upload_mbps` | Runpod の `minDownload` / `minUpload` (Mbps) |
+| `support_public_ip` | Runpod に Public IP を要求するか (Tailscale 利用なら通常 false) |
 | `cuda_versions` | 許容 CUDA バージョンのリスト (`allowedCudaVersions`)。空なら無指定 |
 
 ### SSH 鍵の挙動
 
-`SSH_PUBLIC_KEY` を `.env` に入れると `PUBLIC_KEY` env としてコンテナに渡され、公式 RunPod イメージが `~/.ssh/authorized_keys` に追記します。
+`SSH_PUBLIC_KEY` を `.env` に入れると `PUBLIC_KEY` env としてコンテナに渡され、公式 Runpod イメージが `~/.ssh/authorized_keys` に追記します。
 
 ### onstart スクリプトの埋め込み
 
-RunPod には onstart 専用フィールドが無いため、`templates/_shared/onstart.sh` を base64 化して以下の形で `dockerArgs` に注入します:
+Runpod には onstart 専用フィールドが無いため、`templates/_shared/onstart.sh` を base64 化して以下の形で `dockerArgs` に注入します:
 
 ```text
 bash -lc 'echo <BASE64> | base64 -d | bash'
@@ -244,6 +244,6 @@ bash -lc 'echo <BASE64> | base64 -d | bash'
 ## 注意
 
 - **ephemeral auth-key**: Pod 停止 = Tailscale ノード自動削除。`stop` → `start` の再接続では `tailscaled` が node-key を保持しているので auth-key 不要
-- RunPod の `RTX 5090 SECURE` は ~$0.99/h、`COMMUNITY` は ~$0.69/h。`max_dph` を 0.5 などに絞ると候補が 0 件になる
+- Runpod の `RTX 5090 SECURE` は ~$0.99/h、`COMMUNITY` は ~$0.69/h。`max_dph` を 0.5 などに絞ると候補が 0 件になる
 - `destroy` の確認プロンプトは `-y` で抑止可
-- RunPod の公開 API では container ログを取得できない。`logs` コマンドは runtime/status の要約のみを返す。詳細は `runpodctl get logs <id>` か Web Console を参照
+- Runpod の公開 API では container ログを取得できない。`logs` コマンドは runtime/status の要約のみを返す。詳細は `runpodctl get logs <id>` か Web Console を参照

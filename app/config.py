@@ -21,7 +21,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # RunPod credential.
+    # Runpod credential.
     runpod_api_key: str = Field(default="", alias="RUNPOD_API_KEY")
 
     # Tailscale.
@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     tailscale_tailnet: str = Field(default="-", alias="TAILSCALE_TAILNET")
     tailscale_tags: str = Field(default="tag:cloud-gpu-pods", alias="TAILSCALE_TAGS")
 
-    # Optional SSH key injected via RunPod's PUBLIC_KEY env var.
+    # Optional SSH key injected via Runpod's PUBLIC_KEY env var.
     ssh_public_key: str = Field(default="", alias="SSH_PUBLIC_KEY")
 
     @property
@@ -38,9 +38,9 @@ class Settings(BaseSettings):
 
 
 class SearchFilter(BaseModel):
-    """RunPod GPU search/filter constraints.
+    """Runpod GPU search/filter constraints.
 
-    Field names mirror the RunPod console's "Filter GPUs" / "Region" dialogs
+    Field names mirror the Runpod console's "Filter GPUs" / "Region" dialogs
     so a profile.json maps 1:1 to what an operator would tick in the UI.
     """
 
@@ -53,7 +53,7 @@ class SearchFilter(BaseModel):
 
     # ---- Region (Region dialog) ----
     # Mixed list of either ISO-3166 alpha-2 country codes (e.g. "JP") or
-    # specific RunPod data-center IDs (e.g. "AP-JP-1"). Entries containing
+    # specific Runpod data-center IDs (e.g. "AP-JP-1"). Entries containing
     # "-" are treated as data_center_id; otherwise as country_code.
     # Tried in order; an empty list means "any region".
     region: list[str] = Field(default_factory=list)
@@ -64,7 +64,7 @@ class SearchFilter(BaseModel):
     min_vcpu_per_gpu: int = 1
     # System RAM / GPU in GB (UI: "RAM / GPU").
     min_ram_per_gpu_gb: int = 1
-    # UI: "Internet speed" (Mbps). Passed as RunPod minDownload / minUpload.
+    # UI: "Internet speed" (Mbps). Passed as Runpod minDownload / minUpload.
     min_download_mbps: int | None = None
     min_upload_mbps: int | None = None
     # UI: "Public IP".
@@ -81,7 +81,7 @@ class SearchFilter(BaseModel):
     @model_validator(mode="after")
     def _warn_unlikely_combinations(self) -> "SearchFilter":
         """Emit warnings for filter combinations that are very unlikely to
-        find any matching machine on RunPod. These are *not* validation
+        find any matching machine on Runpod. These are *not* validation
         errors (the user may know better than us); they only surface common
         foot-guns in the logs before we waste time on doomed create attempts.
         """

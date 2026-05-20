@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 from .config import Settings
 from .deploy import DeployRequest, deploy
-from .runpod import RunPodClient, RunPodError
+from .runpod import RunpodClient, RunpodError
 
 api = FastAPI(title="deploy-gpu-cli", version="0.3.0")
 
@@ -23,7 +23,7 @@ class DeployBody(BaseModel):
 def post_deploy(body: DeployBody) -> dict:
     try:
         result = deploy(DeployRequest(**body.model_dump()))
-    except (RunPodError, FileNotFoundError, RuntimeError) as e:
+    except (RunpodError, FileNotFoundError, RuntimeError) as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return {
         "target": result.target,
@@ -40,9 +40,9 @@ def post_deploy(body: DeployBody) -> dict:
 def get_pods() -> dict:
     settings = Settings()
     try:
-        with RunPodClient(settings.runpod_api_key) as rp:
+        with RunpodClient(settings.runpod_api_key) as rp:
             pods = rp.list_pods()
-    except RunPodError as e:
+    except RunpodError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return {
         "pods": [
