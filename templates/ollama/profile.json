@@ -1,0 +1,35 @@
+{
+    "name": "ollama",
+    "image": "m10i1986/ollama-running-on-gpupods:latest",
+    "onstart_script": "_shared/onstart.sh",
+    "runtype": "ssh",
+    "env": {
+        "TAILSCALE_HOSTNAME": "ollama",
+        "TAILSCALE_TAG": "cloud-gpu-pods"
+    },
+    "exposed_ports": [],
+    "search": {
+        "gpu_name": [
+            "RTX 5090"
+        ],
+        "gpu_ram_gb_min": 32,
+        "num_gpus": 1,
+        "max_dph": 1.0,
+        "region": [
+            "AP-JP-1",
+            "AP-TW-1"
+        ],
+        "cloud_type": "SECURE",
+        "volume_gb": 0,
+        "volume_mount_path": "/workspace",
+        "container_disk_gb": 30,
+        "min_vcpu_per_gpu": 2,
+        "min_ram_per_gpu_gb": 16,
+        "min_download_mbps": null,
+        "support_public_ip": false,
+        "cuda_versions": [
+            "12.8",
+            "13.0"
+        ]
+    }
+}
